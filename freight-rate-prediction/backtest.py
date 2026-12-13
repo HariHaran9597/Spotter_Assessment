@@ -54,13 +54,13 @@ def score(model, train, test, bad):
 
 def main():
     data = clean(load("train_test.csv"))
-    bad_all = pd.Series(flag_outliers(data), index=data.index)  # for reporting only
     rows = []
-    for name, make in CANDIDATES.items():
-        for fold, start, end in FOLDS:
-            train = data[data.date < start]
-            test = data[(data.date >= start) & (data.date < end)]
-            rows.append({"model": name, "fold": fold, **score(make(), train, test, bad_all[test.index].to_numpy())})
+    for fold, start, end in FOLDS:
+        train = data[data.date < start]
+        test = data[(data.date >= start) & (data.date < end)]
+        suspect_labels = flag_outliers(train, test)
+        for name, make in CANDIDATES.items():
+            rows.append({"model": name, "fold": fold, **score(make(), train, test, suspect_labels)})
     res = pd.DataFrame(rows)
 
     # Unseen-city stress test: remove 8 cities from the past, score loads touching them.
@@ -72,17 +72,20 @@ def main():
         touch = data.pickup.isin(held) | data.delivery.isin(held)
         train = data[(data.date < "2025-09-01") & ~touch]
         test = data[(data.date >= "2025-09-01") & touch]
-        cold.append(score(RateModel(), train, test, bad_all[test.index].to_numpy()))
+        cold.append(score(RateModel(), train, test, flag_outliers(train, test)))
 
-    out = Path("results"); out.mkdir(exist_ok=True)
+    out = Path("results")
+    out.mkdir(exist_ok=True)
     res.to_csv(out / "backtest.csv", index=False)
     mean = res.drop(columns="fold").groupby("model", sort=False).mean()
     pd.set_option("display.width", 200)
     print(mean.round(2).to_string())
-    print("\nFinal model by fold");  print(res[res.model == "FINAL (trend + quarter ramp)"].drop(columns="model").round(2).to_string(index=False))
+    print("\nFinal model by fold")
+    print(res[res.model == "FINAL (trend + quarter ramp)"].drop(columns="model").round(2).to_string(index=False))
     cold = pd.DataFrame(cold).mean()
     cold.round(3).to_csv(out / "unseen_city.csv", header=["value"])
-    print("\nUnseen-city test (mean of 3)"); print(cold.round(2).to_string())
+    print("\nUnseen-city test (mean of 3)")
+    print(cold.round(2).to_string())
 
 
 if __name__ == "__main__":

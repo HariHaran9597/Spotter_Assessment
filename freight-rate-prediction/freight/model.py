@@ -27,14 +27,19 @@ def _basic(f, weight_fill):
     return X
 
 
-def flag_outliers(train):
-    """Robust fit on training rows only; large gaps are corrupted target rates."""
+def flag_outliers(train, rows=None):
+    """Flag suspect labels using a reference fit on the training rows."""
     fill = train["weight"].median()
-    X = _basic(train, fill)
-    X = (X - X.mean()) / X.std()
-    y = log_rpm(train)
-    fit = HuberRegressor(alpha=1e-4, max_iter=1000).fit(X, y)
-    return np.abs(y - fit.predict(X)) > OUTLIER_LOG_GAP
+    train_features = _basic(train, fill)
+    center = train_features.mean()
+    scale = train_features.std().replace(0, 1)
+    fit = HuberRegressor(alpha=1e-4, max_iter=1000).fit(
+        (train_features - center) / scale, log_rpm(train)
+    )
+    if rows is None:
+        rows = train
+    features = (_basic(rows, fill) - center) / scale
+    return np.abs(log_rpm(rows) - fit.predict(features)) > OUTLIER_LOG_GAP
 
 
 def quarter_progress(dates):

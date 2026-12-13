@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+/freight-rate-prediction/data/
+/freight-rate-prediction/results/
+/freight-rate-prediction/scorer_results/
+/freight-rate-prediction/december_predictions.csv

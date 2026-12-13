@@ -1,49 +1,49 @@
-# Freight Rate Prediction
+# Freight rate prediction
 
-Predicts the posted rate of 12,000 loads for November-December 2025 from labelled
-loads for January-October 2025.
+Ridge regression predicts log dollars per mile from distance, equipment,
+weight, location, market level and calendar terms. A small gradient boosting
+model fits the remaining error. Multiply the exponentiated prediction by
+distance to get the total rate in dollars.
 
-**Forward-in-time backtest:** 1.6% MAPE on clean rows, 3.9% on all rows
-(baseline: 4.6% and 6.9%).
+## Run locally
 
-## Run
+Use Python 3.11 and put the four CSVs from the assessment in
+`freight-rate-prediction/data/`. Rename the supplied files as follows if the
+download names use hyphens.
 
-Requires Python 3.10+. Put the assessment files in `data/` (they are not committed):
-`train_test.csv`, `validation.csv`, `validation_predictions_template.csv`,
-`december_chart_inputs.csv`.
+| Download | Expected filename in `data/` |
+|---|---|
+| `train-test.csv` | `train_test.csv` |
+| `validation.csv` | `validation.csv` |
+| `validation-predictions-template.csv` | `validation_predictions_template.csv` |
+| `december-chart-inputs.csv` | `december_chart_inputs.csv` |
+
+From the repository root, run:
 
 ```bash
+cd freight-rate-prediction
 python -m pip install -r requirements.txt
-python eda.py        # data-quality findings and figures/
-python backtest.py   # model comparison, results/
-python predict.py    # validation_predictions.csv + fills December inputs
-python score.py --predictions validation_predictions.csv --december-predictions data/december_chart_inputs.csv
+python eda.py
+python backtest.py
+python predict.py --output-dir scorer_results
+python score.py --predictions scorer_results/validation_predictions.csv --december-predictions scorer_results/december_predictions.csv
 ```
 
-## Layout
+`eda.py` writes figures to `figures/`. `backtest.py` writes per-fold metrics
+and the unseen-city check to `results/`. The provided scorer checks the two
+output files and renders `scorer_results/candidate_december.png`.
 
-| File | Purpose |
-|---|---|
-| `freight/data.py` | Loading and cleaning |
-| `freight/model.py` | Outlier filter, features, ridge + gradient boosting |
-| `backtest.py` | Rolling two-month folds and unseen-city test |
-| `predict.py` | Final training and submission files |
-| `eda.py` | Evidence for the findings below |
-| `score.py` | Provided scorer, unchanged |
+## Validation
 
-## Key findings
+Each fold trains on the preceding months and tests the next two months
+(May–June, July–August, September–October). Across all test rows, average MAPE
+was **3.95%** versus **6.89%** for the baseline. On rows whose labels passed a
+training-fit residual check, the scores were **1.59%** and **4.61%**. The
+calendar terms were motivated by exploration across January–October, which
+makes this backtest a development estimate.
 
-1. **`quote_signal` is a leak.** In most training months it equals rate per mile
-   (or 4.15 minus it). In August and in Nov-Dec it carries no signal. Excluded.
-2. **Rates build up towards each quarter-end and reset on the 1st.** Modelling this
-   cuts clean-row MAPE from 3.2% to 1.6%.
-3. **1.4% of training rates are corrupted** and are removed from training only.
-4. Negative and missing weights, missing `market_index`, and 8 cities that appear
-   only in the validation file.
-
-## Model
-
-Target is `log(posted_rate / distance)`. A ridge regression captures distance,
-equipment, weight, location, market level and calendar effects, which have to
-extrapolate into future dates. A shallow gradient-boosted model, with no date
-features, fits the remaining residual.
+`quote_signal` tracks the target with opposite signs in different labelled
+months and loses that relationship in August. The final model excludes it.
+For the 12,000 loads, the model uses each date's median of the market readings
+supplied in the prediction batch. The fixed December chart holds the market
+level at the training median so that the calendar drives changes in the line.
